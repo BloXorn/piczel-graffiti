@@ -1,0 +1,575 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#141417">
+<title>PICZEL Graffiti</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; user-select:none; }
+  html, body { height:100%; }
+  body { background:#141417; color:#fff; font-family:-apple-system,'Segoe UI',Roboto,sans-serif; overflow:hidden; }
+  .screen { position:fixed; inset:0; display:flex; flex-direction:column; align-items:center; }
+  [hidden] { display:none !important; }
+
+  h1 { font-size:34px; font-weight:900; margin-top:14vh; }
+  h1 span { color:#a64df2; }
+  .pix { color:#ffd933; font-weight:900; font-size:24px; }
+  .menu-btn { display:block; width:min(78vw,330px); margin-top:18px; padding:16px; border:0; border-radius:16px;
+              font-size:18px; font-weight:800; color:#fff; cursor:pointer; }
+  .note { margin-top:14px; max-width:80vw; text-align:center; font-size:13px; color:#aaa; line-height:1.5; }
+
+  .topbar { position:absolute; top:max(12px, env(safe-area-inset-top)); left:0; right:0; display:flex;
+            justify-content:space-between; padding:0 14px; z-index:5; }
+  .chip { background:rgba(0,0,0,.55); border-radius:18px; padding:9px 16px; font-weight:800; font-size:16px;
+          border:0; color:#fff; cursor:pointer; }
+  .chip.pix { color:#ffd933; font-size:18px; transition:transform .15s; }
+  .chip.pix.flash { transform:scale(1.25); }
+
+  .hint { position:absolute; top:calc(max(12px, env(safe-area-inset-top)) + 52px); left:24px; right:24px;
+          text-align:center; font-size:14px; font-weight:600; text-shadow:0 1px 4px #000; z-index:5; min-height:40px; }
+
+  .bottom { position:absolute; left:0; right:0; bottom:max(14px, env(safe-area-inset-bottom)); display:flex;
+            flex-direction:column; align-items:center; gap:10px; z-index:5; }
+  .caps { display:flex; gap:8px; }
+  .cap-btn { padding:8px 13px; border-radius:17px; border:1.5px solid rgba(255,255,255,.35);
+             background:rgba(0,0,0,.45); color:#fff; font-size:13px; font-weight:800; cursor:pointer; }
+  .cap-btn.sel { border:2.5px solid #fff; }
+  .palette { display:flex; gap:5px; }
+  .dot { width:27px; height:27px; border-radius:50%; border:1.5px solid rgba(255,255,255,.6); cursor:pointer; }
+  .dot.sel { border:3px solid #fff; }
+  .spray-btn { width:88px; height:88px; border-radius:50%; border:4px solid #fff; background:rgba(255,255,255,.25);
+               color:#fff; font-weight:900; font-size:15px; touch-action:none; cursor:pointer; }
+  .spray-btn:active { background:rgba(255,255,255,.45); }
+
+  .side { position:absolute; right:12px; top:50%; transform:translateY(-50%); display:flex; flex-direction:column;
+          gap:10px; z-index:5; }
+  .side button { width:46px; height:46px; border-radius:50%; border:0; background:rgba(0,0,0,.5); color:#fff;
+                 font-size:21px; cursor:pointer; }
+
+  #wallCanvas { touch-action:none; border-radius:10px; background:#29292f; }
+  #wallArea { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; padding:104px 14px 178px; }
+
+  /* AR-Overlay komplett durchsichtig, nur die Bedienelemente sichtbar */
+  #arui { background:transparent; pointer-events:none; }
+  #arui .topbar, #arui .bottom, #arui .side, #arui .hint { pointer-events:auto; }
+</style>
+</head>
+<body>
+
+<!-- Startseite -->
+<div id="home" class="screen">
+  <h1>PICZEL <span>Graffiti</span></h1>
+  <div class="pix" style="margin-top:10px">&#10022; <span id="homePix">0</span></div>
+  <button class="menu-btn" id="btn2d" style="background:#a64df2">🧱 Sprühwand (2D)</button>
+  <button class="menu-btn" id="btnAr" style="background:#21b357">📱 AR: Echte Wand besprühen</button>
+  <div class="note" id="arNote">Prüfe AR-Unterstützung …</div>
+  <div class="note">Mit jedem Sprühen sammelst du &#10022;-Pixel für dein PICZEL-Konto.</div>
+</div>
+
+<!-- 2D-Sprühwand -->
+<div id="wall" class="screen" hidden>
+  <div class="topbar">
+    <button class="chip" id="wallBack">✕ Fertig</button>
+    <button class="chip pix" id="wallPix">&#10022; 0</button>
+  </div>
+  <div id="wallArea"><canvas id="wallCanvas"></canvas></div>
+  <div class="hint" id="wallHint">Halte den Finger auf die Wand und sprühe los! Stillhalten lässt die Farbe tropfen.</div>
+  <div class="side">
+    <button id="wallClean" title="Wand putzen">🧽</button>
+  </div>
+  <div class="bottom">
+    <div class="caps" id="wallCaps"></div>
+    <div class="palette" id="wallPalette"></div>
+  </div>
+</div>
+
+<!-- AR-Overlay (liegt über dem Kamerabild) -->
+<div id="arui" class="screen" hidden>
+  <div class="topbar">
+    <button class="chip" id="arExit">✕ Fertig</button>
+    <button class="chip pix" id="arPix">&#10022; 0</button>
+  </div>
+  <div class="hint" id="arHint"></div>
+  <div class="side">
+    <button id="arClean" title="Wand putzen">🧽</button>
+    <button id="arNewWall" title="Neue Wand">↺</button>
+  </div>
+  <div class="bottom">
+    <div class="caps" id="arCaps"></div>
+    <div class="palette" id="arPalette"></div>
+    <button class="spray-btn" id="arSpray">SPRÜH</button>
+  </div>
+</div>
+
+<script type="importmap">
+{ "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js" } }
+</script>
+<script type="module">
+import * as THREE from 'three';
+
+// ── PICZEL-Grundlagen: Palette (9 Farben + Chrome + Gold), Caps, ✦-Konto ──
+const PALETTE = ['#f23359','#ff8c1a','#ffe633','#33d966','#1ab3ff','#a64df2','#ff66bf','#000000','#ffffff','#ccd4e0','#ffc21a'];
+const CHROME = 9, GOLD = 10;
+const CAPS = [
+  { name:'💧 Skinny', r:0.45, a:1.2 },
+  { name:'● Normal',  r:1.0,  a:1.0 },
+  { name:'💨 Fat Cap', r:1.9,  a:0.72 },
+];
+let colorIndex = 0, capIndex = 1;
+let pixels = parseInt(localStorage.getItem('pixelCount') || '0', 10);
+
+const $ = id => document.getElementById(id);
+function show(id) {
+  for (const s of ['home','wall','arui']) $(s).hidden = (s !== id);
+}
+function updatePix() {
+  $('homePix').textContent = pixels;
+  $('wallPix').innerHTML = '&#10022; ' + pixels;
+  $('arPix').innerHTML = '&#10022; ' + pixels;
+}
+function earnPixels(n, label) {
+  if (n <= 0) return;
+  pixels += n;
+  localStorage.setItem('pixelCount', String(pixels));
+  updatePix();
+  label.classList.add('flash');
+  setTimeout(() => label.classList.remove('flash'), 150);
+}
+
+function hexRGBA(hex, a) {
+  const v = parseInt(hex.slice(1), 16);
+  return `rgba(${(v>>16)&255},${(v>>8)&255},${v&255},${a})`;
+}
+
+// Weicher Sprüh-Klecks; Chrome & Gold glänzen metallisch (heller Kern, dunkler Rand).
+function drawSplat(ctx, x, y, r, alpha, ci) {
+  let inner = PALETTE[ci], outer = PALETTE[ci];
+  if (ci === CHROME) { inner = '#f7fafd'; outer = '#8b929f'; }
+  if (ci === GOLD)   { inner = '#ffea8c'; outer = '#cc8d0d'; }
+  const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+  g.addColorStop(0,    hexRGBA(inner, alpha));
+  g.addColorStop(0.55, hexRGBA(outer, alpha * 0.55));
+  g.addColorStop(1,    hexRGBA(outer, 0));
+  ctx.fillStyle = g;
+  ctx.fillRect(x - r, y - r, r * 2, r * 2);
+  // Sprenkel am Rand — der typische Sprühnebel.
+  ctx.fillStyle = hexRGBA(outer, alpha * 0.35);
+  for (let i = 0; i < 5; i++) {
+    const ang = Math.random() * Math.PI * 2;
+    const rr = r * (0.9 + Math.random() * 0.6);
+    const s = 1.5 + Math.random() * 2;
+    ctx.beginPath();
+    ctx.arc(x + Math.cos(ang) * rr, y + Math.sin(ang) * rr, s, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+// Farbtropfen: läuft nach unten (im Canvas ist unten +y).
+function drawDrip(ctx, x, y, r, ci) {
+  const color = ci === CHROME ? '#aab2bf' : ci === GOLD ? '#e0a716' : PALETTE[ci];
+  const len = 30 + Math.random() * 50;
+  const w = Math.max(r * 0.18, 3);
+  const g = ctx.createLinearGradient(x, y, x, y + len);
+  g.addColorStop(0, hexRGBA(color, 0.85));
+  g.addColorStop(1, hexRGBA(color, 0.15));
+  ctx.fillStyle = g;
+  ctx.fillRect(x - w / 2, y, w, len);
+  ctx.fillStyle = hexRGBA(color, 0.85);
+  ctx.beginPath();
+  ctx.arc(x, y + len, w * 0.7, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+// Zisch-Geräusch der Dose (Rauschen über WebAudio).
+let audioCtx = null, hissGain = null;
+function initHiss() {
+  if (audioCtx) return;
+  try {
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    const len = audioCtx.sampleRate * 2;
+    const buf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    const src = audioCtx.createBufferSource();
+    src.buffer = buf; src.loop = true;
+    const filt = audioCtx.createBiquadFilter();
+    filt.type = 'lowpass'; filt.frequency.value = 5000;
+    hissGain = audioCtx.createGain(); hissGain.gain.value = 0;
+    src.connect(filt); filt.connect(hissGain); hissGain.connect(audioCtx.destination);
+    src.start();
+  } catch (e) {}
+}
+function hiss(on) {
+  if (!audioCtx) return;
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+  hissGain.gain.setTargetAtTime(on ? 0.10 : 0, audioCtx.currentTime, 0.04);
+}
+
+// Paletten- & Cap-Knöpfe bauen (gleiches Menü in 2D und AR).
+function buildUI(palEl, capEl) {
+  PALETTE.forEach((c, i) => {
+    const d = document.createElement('div');
+    d.className = 'dot' + (i === colorIndex ? ' sel' : '');
+    d.style.background = c;
+    d.onclick = () => { colorIndex = i; refreshSel(); };
+    palEl.appendChild(d);
+  });
+  CAPS.forEach((c, i) => {
+    const b = document.createElement('button');
+    b.className = 'cap-btn' + (i === capIndex ? ' sel' : '');
+    b.textContent = c.name;
+    b.onclick = () => { capIndex = i; refreshSel(); };
+    capEl.appendChild(b);
+  });
+}
+function refreshSel() {
+  document.querySelectorAll('.palette').forEach(p =>
+    [...p.children].forEach((d, i) => d.classList.toggle('sel', i === colorIndex)));
+  document.querySelectorAll('.caps').forEach(p =>
+    [...p.children].forEach((b, i) => b.classList.toggle('sel', i === capIndex)));
+}
+buildUI($('wallPalette'), $('wallCaps'));
+buildUI($('arPalette'), $('arCaps'));
+
+// ───────────────────────── 2D-Sprühwand ─────────────────────────
+const wallCanvas = $('wallCanvas');
+const wctx = wallCanvas.getContext('2d');
+const W2D = 720, H2D = 1080;
+wallCanvas.width = W2D; wallCanvas.height = H2D;
+const cells2d = new Set(JSON.parse(localStorage.getItem('wallCells') || '[]'));
+const CELLC = 36, CELLR = 54;
+
+function sizeWall() {
+  const area = $('wallArea').getBoundingClientRect();
+  const s = Math.min(area.width / W2D, area.height / H2D);
+  wallCanvas.style.width = (W2D * s) + 'px';
+  wallCanvas.style.height = (H2D * s) + 'px';
+}
+window.addEventListener('resize', sizeWall);
+
+function loadWall() {
+  wctx.fillStyle = '#29292f';
+  wctx.fillRect(0, 0, W2D, H2D);
+  const data = localStorage.getItem('wallImage');
+  if (data) { const img = new Image(); img.onload = () => wctx.drawImage(img, 0, 0); img.src = data; }
+}
+function saveWall() {
+  try {
+    localStorage.setItem('wallImage', wallCanvas.toDataURL('image/png'));
+    localStorage.setItem('wallCells', JSON.stringify([...cells2d]));
+  } catch (e) {}
+}
+function collect2d(x, y, r) {
+  const cw = W2D / CELLC, ch = H2D / CELLR;
+  let earned = 0;
+  for (let row = Math.max(0, (y - r) / ch | 0); row <= Math.min(CELLR - 1, (y + r) / ch | 0); row++)
+    for (let col = Math.max(0, (x - r) / cw | 0); col <= Math.min(CELLC - 1, (x + r) / cw | 0); col++) {
+      const cx = (col + 0.5) * cw, cy = (row + 0.5) * ch;
+      if (Math.hypot(cx - x, cy - y) <= r && !cells2d.has(row * CELLC + col)) {
+        cells2d.add(row * CELLC + col); earned++;
+      }
+    }
+  earnPixels(earned, $('wallPix'));
+}
+
+let press2d = false, cur2d = null, last2d = null, still2d = 0, raf2d = 0;
+function canvasPoint(e) {
+  const r = wallCanvas.getBoundingClientRect();
+  return { x: (e.clientX - r.left) / r.width * W2D, y: (e.clientY - r.top) / r.height * H2D };
+}
+wallCanvas.addEventListener('pointerdown', e => {
+  initHiss(); hiss(true);
+  press2d = true; cur2d = canvasPoint(e); last2d = null; still2d = 0;
+  wallCanvas.setPointerCapture(e.pointerId);
+  raf2d = requestAnimationFrame(tick2d);
+});
+wallCanvas.addEventListener('pointermove', e => { if (press2d) cur2d = canvasPoint(e); });
+function end2d() {
+  if (!press2d) return;
+  press2d = false; hiss(false);
+  cancelAnimationFrame(raf2d);
+  saveWall();
+}
+wallCanvas.addEventListener('pointerup', end2d);
+wallCanvas.addEventListener('pointercancel', end2d);
+
+function tick2d() {
+  if (!press2d) return;
+  const r = 16 * CAPS[capIndex].r;
+  const alpha = Math.min(0.9, 0.55 * CAPS[capIndex].a);
+  let pts = [cur2d];
+  if (last2d) {
+    const d = Math.hypot(cur2d.x - last2d.x, cur2d.y - last2d.y);
+    const step = Math.max(r * 0.4, 2);
+    if (d > step) {
+      const n = Math.min(d / step | 0, 24);
+      pts = Array.from({ length: n }, (_, i) => ({
+        x: last2d.x + (cur2d.x - last2d.x) * (i + 1) / n,
+        y: last2d.y + (cur2d.y - last2d.y) * (i + 1) / n,
+      }));
+    }
+    still2d = d < 3 ? still2d + 1 : 0;
+  }
+  for (const p of pts) { drawSplat(wctx, p.x, p.y, r, alpha, colorIndex); collect2d(p.x, p.y, r); }
+  if (still2d > 18) { drawDrip(wctx, cur2d.x, cur2d.y, r, colorIndex); still2d = -30; }
+  if (navigator.vibrate && Math.random() < 0.1) navigator.vibrate(8);
+  last2d = cur2d;
+  raf2d = requestAnimationFrame(tick2d);
+}
+
+$('btn2d').onclick = () => { show('wall'); sizeWall(); };
+$('wallBack').onclick = () => { saveWall(); show('home'); };
+$('wallClean').onclick = () => {
+  wctx.fillStyle = '#29292f'; wctx.fillRect(0, 0, W2D, H2D);
+  cells2d.clear(); saveWall();
+};
+
+// ───────────────────────── AR-Modus (WebXR, Android Chrome) ─────────────────────────
+// Gleiche Idee wie in der iPhone-App: Das Handy ist die Sprühdose.
+// Eine unsichtbare 4×3-m-Leinwand wird auf die echte Wand geklebt;
+// der Strahl aus der Kamera bestimmt, wo Farbe landet.
+const TEXW = 1536, TEXH = 1152, WALLW = 4, WALLH = 3;
+let renderer = null, scene, xrSession = null, hitTestSource = null;
+let reticle, wallMesh = null, wallCtx2 = null, wallTex = null;
+let arPhase = 'search', stableAR = [], sprayAR = false, lastPaintAR = null, stillAR = 0;
+let lastHitPose = null;
+const cellsAR = new Set();
+
+function arHint(t) { $('arHint').textContent = t; }
+
+async function startAR() {
+  initHiss();
+  try {
+    scene = new THREE.Scene();
+    renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    renderer.xr.enabled = true;
+    reticle = new THREE.Mesh(
+      new THREE.RingGeometry(0.85, 1, 40).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.8 })
+    );
+    reticle.matrixAutoUpdate = false; reticle.visible = false;
+    scene.add(reticle);
+
+    xrSession = await navigator.xr.requestSession('immersive-ar', {
+      requiredFeatures: ['hit-test'],
+      optionalFeatures: ['dom-overlay'],
+      domOverlay: { root: $('arui') },
+    });
+    show('arui');
+    arPhase = 'search'; wallMesh = null; stableAR = []; cellsAR.clear();
+    arHint('Richte das Handy kurz auf eine echte Wand …');
+    renderer.xr.setReferenceSpaceType('local');
+    await renderer.xr.setSession(xrSession);
+    const viewerSpace = await xrSession.requestReferenceSpace('viewer');
+    hitTestSource = await xrSession.requestHitTestSource({ space: viewerSpace });
+    xrSession.addEventListener('end', () => {
+      renderer.setAnimationLoop(null);
+      hiss(false); sprayAR = false;
+      renderer.dispose(); renderer = null; xrSession = null;
+      show('home');
+    });
+    renderer.setAnimationLoop(onXRFrame);
+  } catch (e) {
+    arHint('');
+    show('home');
+    $('arNote').textContent = 'AR konnte nicht gestartet werden: ' + e.message;
+  }
+}
+
+function poseNormalPos(pose) {
+  const o = pose.transform.orientation, p = pose.transform.position;
+  const q = new THREE.Quaternion(o.x, o.y, o.z, o.w);
+  return {
+    n: new THREE.Vector3(0, 1, 0).applyQuaternion(q),
+    p: new THREE.Vector3(p.x, p.y, p.z),
+    m: new THREE.Matrix4().fromArray(pose.transform.matrix),
+  };
+}
+
+function lockWallAR(p, nRaw) {
+  const cam = renderer.xr.getCamera();
+  const camPos = new THREE.Vector3().setFromMatrixPosition(cam.matrixWorld);
+  const n = nRaw.clone().normalize();
+  if (n.dot(camPos.clone().sub(p)) < 0) n.negate();
+  // "Oben" zeigt wirklich nach oben — dann tropft die Farbe echt nach unten.
+  let up = new THREE.Vector3(0, 1, 0).addScaledVector(n, -n.y);
+  if (up.length() < 0.01) up.set(0, 0, 1);
+  up.normalize();
+  const right = new THREE.Vector3().crossVectors(up, n).normalize();
+
+  const cnv = document.createElement('canvas');
+  cnv.width = TEXW; cnv.height = TEXH;
+  wallCtx2 = cnv.getContext('2d');
+  wallCtx2.clearRect(0, 0, TEXW, TEXH);
+  wallTex = new THREE.CanvasTexture(cnv);
+  wallMesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(WALLW, WALLH),
+    new THREE.MeshBasicMaterial({ map: wallTex, transparent: true })
+  );
+  const m = new THREE.Matrix4().makeBasis(right, up, n);
+  m.setPosition(p.clone().addScaledVector(n, 0.004));
+  wallMesh.applyMatrix4(m);
+  scene.add(wallMesh);
+
+  arPhase = 'ready';
+  stableAR = [];
+  if (navigator.vibrate) navigator.vibrate(80);
+  arHint('Wand gefunden! Halte SPRÜH gedrückt und führe das Handy wie eine Spraydose an der Wand entlang.');
+}
+
+function currentRayAR() {
+  if (!wallMesh) return null;
+  const cam = renderer.xr.getCamera();
+  const e = cam.matrixWorld.elements;
+  const origin = new THREE.Vector3(e[12], e[13], e[14]);
+  const forward = new THREE.Vector3(-e[8], -e[9], -e[10]).normalize();
+  const we = wallMesh.matrixWorld.elements;
+  const n = new THREE.Vector3(we[8], we[9], we[10]).normalize();
+  const p0 = new THREE.Vector3(we[12], we[13], we[14]);
+  const denom = forward.dot(n);
+  if (Math.abs(denom) < 0.05) return null;
+  const t = p0.clone().sub(origin).dot(n) / denom;
+  if (t < 0.02 || t > 3.0) return null;
+  return { point: origin.clone().addScaledVector(forward, t), dist: t };
+}
+
+function sprayTickAR() {
+  const hit = currentRayAR();
+  if (!hit) { lastPaintAR = null; arHint('Richte das Handy auf die Wand.'); return; }
+  if (hit.dist > 2.0) { lastPaintAR = null; arHint('Geh näher an die Wand — die Dose sprüht nur bis ca. 2 m.'); return; }
+  const lp = wallMesh.worldToLocal(hit.point.clone());
+  const u = lp.x / WALLW + 0.5, v = lp.y / WALLH + 0.5;
+  if (u < 0 || u > 1 || v < 0 || v > 1) { lastPaintAR = null; arHint('Du bist am Rand der Sprühfläche.'); return; }
+  const x = u * TEXW, y = (1 - v) * TEXH;   // Canvas: oben = 0
+  const pxPerM = TEXW / WALLW;
+  const rM = Math.min(Math.max(0.018 + hit.dist * 0.07, 0.02), 0.13) * CAPS[capIndex].r;
+  const r = rM * pxPerM;
+  const alpha = Math.min(Math.max((0.95 - hit.dist * 0.5) * CAPS[capIndex].a, 0.2), 0.9);
+
+  let pts = [{ x, y }];
+  if (lastPaintAR) {
+    const d = Math.hypot(x - lastPaintAR.x, y - lastPaintAR.y);
+    const step = Math.max(r * 0.4, 2);
+    if (d > step) {
+      const n = Math.min(d / step | 0, 24);
+      pts = Array.from({ length: n }, (_, i) => ({
+        x: lastPaintAR.x + (x - lastPaintAR.x) * (i + 1) / n,
+        y: lastPaintAR.y + (y - lastPaintAR.y) * (i + 1) / n,
+      }));
+    }
+    stillAR = d < 3 ? stillAR + 1 : 0;
+  }
+  let earned = 0;
+  const cw = TEXW / 64, ch = TEXH / 48;
+  for (const p of pts) {
+    drawSplat(wallCtx2, p.x, p.y, r, alpha, colorIndex);
+    for (let row = Math.max(0, (p.y - r) / ch | 0); row <= Math.min(47, (p.y + r) / ch | 0); row++)
+      for (let col = Math.max(0, (p.x - r) / cw | 0); col <= Math.min(63, (p.x + r) / cw | 0); col++) {
+        const cx = (col + 0.5) * cw, cy = (row + 0.5) * ch;
+        if (Math.hypot(cx - p.x, cy - p.y) <= r && !cellsAR.has(row * 64 + col)) {
+          cellsAR.add(row * 64 + col); earned++;
+        }
+      }
+  }
+  if (stillAR > 18) { drawDrip(wallCtx2, x, y, r, colorIndex); stillAR = -30; }
+  earnPixels(earned, $('arPix'));
+  if (navigator.vibrate && Math.random() < 0.15) navigator.vibrate(10);
+  lastPaintAR = { x, y };
+  wallTex.needsUpdate = true;
+}
+
+function onXRFrame(time, frame) {
+  if (!frame || !renderer) return;
+  const refSpace = renderer.xr.getReferenceSpace();
+
+  if (arPhase === 'search') {
+    const hits = frame.getHitTestResults(hitTestSource);
+    if (hits.length) {
+      const pose = hits[0].getPose(refSpace);
+      if (pose) {
+        const { n, p, m } = poseNormalPos(pose);
+        lastHitPose = { n, p };
+        reticle.visible = true;
+        reticle.matrix.copy(m).scale(new THREE.Vector3(0.06, 0.06, 0.06));
+        if (Math.abs(n.y) < 0.5) {
+          // Wand! Drei stabile Messungen hintereinander → automatisch festnageln.
+          if (stableAR.length && stableAR[stableAR.length - 1].distanceTo(p) > 0.08) stableAR = [];
+          stableAR.push(p.clone());
+          if (stableAR.length >= 3) lockWallAR(p, n);
+        } else {
+          stableAR = [];
+          arHint('Das sieht nach Boden oder Decke aus — richte das Handy auf eine Wand.');
+        }
+      }
+    } else { reticle.visible = false; stableAR = []; }
+  } else {
+    // Fadenkreuz auf der Wand zeigt Sprühpunkt und -größe.
+    const hit = currentRayAR();
+    if (hit && hit.dist <= 2.0) {
+      const rM = Math.min(Math.max(0.018 + hit.dist * 0.07, 0.02), 0.13) * CAPS[capIndex].r;
+      reticle.visible = true;
+      const we = wallMesh.matrixWorld.elements;
+      const n = new THREE.Vector3(we[8], we[9], we[10]);
+      const m = new THREE.Matrix4().copy(wallMesh.matrixWorld);
+      m.setPosition(hit.point.clone().addScaledVector(n, 0.006));
+      // Ring liegt flach (x-z) → erst aufrichten, dann auf Sprühgröße skalieren.
+      const lift = new THREE.Matrix4().makeRotationX(Math.PI / 2);
+      reticle.matrix.copy(m).multiply(lift).scale(new THREE.Vector3(rM, rM, rM));
+      reticle.material.color.set(PALETTE[colorIndex]);
+    } else reticle.visible = false;
+    if (sprayAR) sprayTickAR();
+  }
+  renderer.render(scene, renderer.xr.getCamera());
+}
+
+// AR-Bedienung
+const arSprayBtn = $('arSpray');
+arSprayBtn.addEventListener('pointerdown', e => {
+  e.preventDefault();
+  if (arPhase === 'search') {
+    // Sofort die Wand vor der Dose festnageln und lossprühen.
+    if (lastHitPose && Math.abs(lastHitPose.n.y) < 0.6) lockWallAR(lastHitPose.p, lastHitPose.n);
+    else { arHint('Noch keine Wand erkannt — ziele auf die Wand und drücke nochmal.'); return; }
+  }
+  sprayAR = true; lastPaintAR = null; stillAR = 0; hiss(true);
+});
+function arSprayEnd() { sprayAR = false; lastPaintAR = null; hiss(false); }
+arSprayBtn.addEventListener('pointerup', arSprayEnd);
+arSprayBtn.addEventListener('pointercancel', arSprayEnd);
+arSprayBtn.addEventListener('pointerleave', arSprayEnd);
+
+$('arExit').onclick = () => xrSession && xrSession.end();
+$('arClean').onclick = () => {
+  if (!wallCtx2) return;
+  wallCtx2.clearRect(0, 0, TEXW, TEXH);
+  wallTex.needsUpdate = true; cellsAR.clear();
+  arHint('Wand ist sauber — frische Fläche! (Deine ✦ behältst du.)');
+};
+$('arNewWall').onclick = () => {
+  if (wallMesh) { scene.remove(wallMesh); wallMesh = null; }
+  arPhase = 'search'; stableAR = []; cellsAR.clear(); arSprayEnd();
+  arHint('Neue Wand: Richte das Handy kurz auf eine andere Wand …');
+};
+
+// ── Start ──
+updatePix();
+loadWall();
+sizeWall();
+
+const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent);
+(async () => {
+  const ok = navigator.xr && await navigator.xr.isSessionSupported('immersive-ar').catch(() => false);
+  if (ok) {
+    $('arNote').textContent = 'AR bereit! Funktioniert z. B. auf Android im Chrome-Browser.';
+    $('btnAr').onclick = startAR;
+  } else {
+    $('btnAr').style.opacity = 0.45;
+    $('btnAr').onclick = () => {};
+    $('arNote').textContent = isIOS
+      ? 'Auf dem iPhone gibt es AR in der echten PICZEL-Graffiti-App. Hier im Browser kannst du die 2D-Wand besprühen.'
+      : 'Dieses Gerät/dieser Browser kann kein AR — die 2D-Sprühwand funktioniert aber überall! (AR: Android + Chrome)';
+  }
+})();
+</script>
+</body>
+</html>
